@@ -1,0 +1,49 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Vivado generated files
+vivado_build/
+.Xil/
+*.cache/
+*.runs/
+*.gen/
+*.hw/
+*.sim/
+*.ip_user_files/
+*.xpr
+*.jou
+*.log
+*.dcp
+*.str
+*.wdb
+*.pb
+
+# Simulation artifacts
+*.vvp
+*.vcd
+*.fst
+
+# Generated outputs
+bitstreams/
+results/
+*.bit
+*.bin
+
+# Backups
+*-backup*/
+*.bak
+*.backup
+*.patch
+
+# Private files
+*.lic
+.env
+
+# OS and editors
+.DS_Store
+Thumbs.db
+*.swp
+vivado_featurestore.json
