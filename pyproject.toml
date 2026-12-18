@@ -12,6 +12,6 @@ requires-python = ">=3.13"
 dependencies = [
     # Pillow supplies image loading, grayscale conversion, resizing and fixture drawing.
     "pillow>=13.0.0",
-    # pyserial supplies the USB-UART connection and byte-oriented serial reads/writes.
+    # pyserial supplies the USB-UART connection for transmitting image bytes.
     "pyserial>=3.5",
 ]

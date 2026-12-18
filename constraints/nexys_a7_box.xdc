@@ -19,8 +19,6 @@ set_property -dict { PACKAGE_PIN C12   IOSTANDARD LVCMOS33 } [get_ports { CPU_RE
 ## USB-UART  (names are from the PC's point of view in Digilent's file)
 # C4 carries serial data from the PC's USB-UART transmitter into the FPGA receiver.
 set_property -dict { PACKAGE_PIN C4    IOSTANDARD LVCMOS33 } [get_ports { UART_TXD_IN }];
-# D4 carries the FPGA's serial reply to the USB-UART receiver and back to the PC.
-set_property -dict { PACKAGE_PIN D4    IOSTANDARD LVCMOS33 } [get_ports { UART_RXD_OUT }];
 
 ## LEDs
 # H17 drives LD0, illuminated for a valid PASS result.

@@ -1,10 +1,9 @@
 // Board-level integration: receive a photo through USB-UART, store it, inspect its edges,
-// show the result on LEDs and the seven-segment display, then send the reply to the laptop.
-// UART is the board's simple two-wire serial link to the laptop via its USB-UART bridge.
-// The receive and transmit lines carry one serial bit at a time. Both directions agree
-// on the same bit period, so the USB bridge and FPGA can exchange bytes without a shared UART clock.
+// and show the result on LEDs and the seven-segment display.
+// The USB-UART bridge delivers one serial bit at a time from the laptop. The bridge
+// and FPGA agree on the bit period so the receiver can sample bits without a shared UART clock.
 module nexys_top #(
-    // Integer clocks per UART bit, shared by receiver and transmitter; simulation can override it.
+    // Integer clocks per UART bit for the receiver. Simulation can override this parameter.
     parameter CLKS_PER_BIT = 868,    // 100 MHz / 115200 baud
     // Inter-byte timeout for incomplete images, in system clock cycles.
     parameter TIMEOUT = 20_000_000   // 200 ms between received bytes
@@ -12,7 +11,6 @@ module nexys_top #(
     // CLK100MHZ is the board oscillator; CPU_RESETN is the active-low reset pushbutton;
     // UART_TXD_IN carries serial bits transmitted by the laptop.
     input  wire       CLK100MHZ, CPU_RESETN, UART_TXD_IN,
-    output wire       UART_RXD_OUT,  // Serial reply output to the USB-UART bridge and laptop.
     output wire [1:0] LED,  // LED[0] indicates PASS; LED[1] indicates FAIL.
     // CA through CG are active-low segment cathodes a-g; DP is the decimal point.
     output wire       CA, CB, CC, CD, CE, CF, CG, DP,
@@ -28,18 +26,14 @@ module nexys_top #(
     wire rst = reset_sync[1];  // Distribute the synchronized active-high reset to all control modules.
 
     // One-bit connections: rx_valid marks a byte, we enables RAM writes, frame_done starts scan,
-    // inspecting indicates the scan is active, done marks completion, tx_busy means UART is sending.
-    wire rx_valid, we, frame_done, inspecting, done, tx_busy;
+    // inspecting indicates the scan is active and done marks completion.
+    wire rx_valid, we, frame_done, inspecting, done;
     wire [7:0] rx_data, gray_data;  // UART pixel/command byte and grayscale RAM-read byte.
     wire [13:0] write_addr, gray_addr;  // 14-bit write and read addresses for the 16384-pixel image.
     wire [1:0] result;  // Two defect flags from the inspector (extra, missing).
     reg have_result;  // Stored flag keeps outputs blank until the first completed scan.
-    reg [1:0] reply;  // Two-bit reply FSM counts bytes remaining (0-3).
-    // Prevent image overwrites while inspecting, at the completion handoff, while reply bytes
-    // are pending or while the transmitter is finishing the final byte.
-    wire blocked = inspecting || done || reply != 0 || tx_busy;
-    // Including done closes the clock-cycle gap between the inspector dropping busy and
-    // the reply controller loading its byte count. Including tx_busy covers the last stop bit.
+    // Prevent image overwrites during the scan and its one-clock completion handoff.
+    wire blocked = inspecting || done;
 
     // Each named port mapping .port(signal) connects the child module's port to this
     // module's signal, so the instantiated circuits operate in parallel on the same clock.
@@ -72,30 +66,11 @@ module nexys_top #(
         .gray_data(gray_data), .busy(inspecting), .done(done), .result(result)
     );
 
-    // Three response bytes: B5, reason code, XOR of the preceding bytes.
-    wire [7:0] code = {6'b0, result};  // Zero-extend the two-bit defect result to an eight-bit reply code.
-    wire send = reply != 0 && !tx_busy;  // Request the next byte only when one is pending and TX is idle.
-    // Once TX accepts send, its busy flag rises and removes send until the next byte can be sent.
-    // Reply 3 selects hexadecimal B5 (header), 2 selects the code, 1 selects their bitwise XOR.
-    // This checksum can detect some corrupt reply bytes. The input pixels have no checksum.
-    wire [7:0] tx_data = reply == 3 ? 8'hB5 : reply == 2 ? code : 8'hB5 ^ code;
-    // Rising-edge reply FSM: idle (0), header (3), code (2), checksum (1).
-    // Registers update together after the edge, so TX captures the current byte before reply changes.
+    // Store the result-valid flag on a rising clock edge. It stays set between inspections.
     always @(posedge clk) begin
-        if (rst) begin  // Reset immediately clears the reply bookkeeping at the next clock.
-            have_result <= 0;  // Blank the displayed result until a new inspection completes.
-            reply <= 0;  // Cancel any queued response.
-        end else if (done) begin  // Inspector has updated result and asserted its completion pulse.
-            have_result <= 1;  // Mark the result available for LEDs and display.
-            reply <= 3;  // Queue all three response bytes, starting with the header.
-        end else if (send) reply <= reply - 1'b1;  // TX accepts the current byte; move to the next byte or idle.
+        if (rst) have_result <= 0;  // Blank the displayed result until a new inspection completes.
+        else if (done) have_result <= 1;  // Enable LEDs and display once the inspector has finished.
     end
-    // Instantiate UART transmitter with the same bit period as the receiver.
-    uart_tx #(CLKS_PER_BIT) tx (
-        // clk/rst control TX; start requests a byte; data is the selected reply byte; tx drives the
-        // board serial output; busy prevents another byte from being started before completion.
-        .clk(clk), .rst(rst), .start(send), .data(tx_data), .tx(UART_RXD_OUT), .busy(tx_busy)
-    );
 
     wire failed = |result;  // Reduction OR sets failed if either defect flag is one.
     assign LED = {have_result && failed, have_result && !failed};  // Concatenation assigns FAIL to LD1 and PASS to LD0, gated by result validity.

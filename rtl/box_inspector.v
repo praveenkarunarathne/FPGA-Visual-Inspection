@@ -112,8 +112,8 @@ module box_inspector (
                 // Use next counts so the final pixel participates in classification. Concatenation forms
                 // codes 0 (PASS), 1 (missing), 2 (extra), 3 (both). Equality to a limit still passes.
                 result <= {next_extra > EXTRA_LIMIT, next_missing > MISSING_LIMIT};
-                busy <= 0;  // Release the scan lock; top-level reply logic still blocks writes.
-                done <= 1;  // Tell the top level to latch result validity and begin a reply.
+                busy <= 0;  // Release the scan lock. The done pulse keeps input blocked for one more clock.
+                done <= 1;  // Tell the top level to mark the board result as valid.
             end else if (x == 126) begin  // End of an interior row; skip its right boundary.
                 x <= 1;  // Restart at first interior column.
                 y <= y + 1'b1;  // Move one row down; y stops at 126 to avoid out-of-image reads.

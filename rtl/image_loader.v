@@ -4,7 +4,7 @@
 // The header is three hexadecimal byte values, followed by raw 8-bit intensities. The
 // fixed payload length lets the loader find the end of a frame using only its address counter.
 module image_loader #(parameter TIMEOUT = 20_000_000) (
-    // clk drives the registers; rst aborts input; blocked prevents writes during inspection/reply.
+    // clk drives the registers, rst aborts input, and blocked prevents writes during inspection and completion.
     input  wire        clk, rst, blocked,
     input  wire [7:0]  rx_data,  // Eight-bit byte from the UART receiver (header or pixel).
     input  wire        rx_valid,  // One-clock indication that rx_data contains a valid new byte.

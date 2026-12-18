@@ -5,7 +5,7 @@ A Digilent Nexys A7-100T (`xc7a100tcsg324-1`, 100 MHz) checks a photograph for m
 ```text
 Photo → Python grayscale, center crop and resize → USB-UART → FPGA image RAM
       → Sobel edge detection → fixed reference comparison → PASS or FAIL
-      → seven-segment display, LEDs and UART reply
+      → seven-segment display and LEDs
 ```
 
 ## FPGA logic
@@ -18,8 +18,8 @@ The four right-hand display digits show PASS or FAIL using active-low anodes and
 
 | File | Purpose |
 | --- | --- |
-| `rtl/nexys_top.v` | Board connections, reset synchronization and UART reply |
-| `rtl/uart_rx.v`, `rtl/uart_tx.v` | UART byte receiver and transmitter |
+| `rtl/nexys_top.v` | Board connections, reset synchronization and result display |
+| `rtl/uart_rx.v` | UART byte receiver |
 | `rtl/image_loader.v` | Frame synchronization, timeout and write addresses |
 | `rtl/ram_gray.v` | 16 KiB grayscale image RAM |
 | `rtl/box_inspector.v` | Sequential Sobel, reference lookup and classification |
@@ -31,9 +31,9 @@ The four right-hand display digits show PASS or FAIL using active-low anodes and
 
 ## UART protocol
 
-115200 baud, 8 data bits, no parity, one stop bit. Send `A5 5A 54` followed by 16,384 grayscale bytes. A 200 ms gap abandons an incomplete frame. Wait for the reply before sending the next image. The FPGA ignores input during inspection and reply transmission.
+115200 baud, 8 data bits, no parity, one stop bit. Send `A5 5A 54` followed by 16,384 grayscale bytes. A 200 ms gap abandons an incomplete frame. The FPGA ignores input during inspection. The Python sender waits 250 ms before sending a frame, allowing a previous inspection to finish or an incomplete frame to expire.
 
-The three-byte reply is `B5 CODE CHECK`, with `CHECK = B5 XOR CODE`. Code 0 is PASS, 1 is missing edges, 2 is extra edges, and 3 is both. The input frame uses a header and a fixed length. It has no pixel checksum.
+The internal inspection code is 0 for PASS, 1 for missing edges, 2 for extra edges, and 3 for both. The board displays PASS or FAIL using these codes. The input frame uses a header and a fixed length. It has no pixel checksum.
 
 ## Build and demonstrate
 
@@ -53,7 +53,7 @@ uv run python python/send_image.py --port COM5 real_tests/missing.jpg
 uv run python python/send_image.py --port COM5 real_tests/extra.jpg
 ```
 
-Use the port reported for your board, such as `COM5` on Windows or `/dev/ttyUSB1` on Linux. The Python sender prints the validated FPGA reply. Repeat the command for each photograph.
+Use the port reported for your board, such as `COM5` on Windows or `/dev/ttyUSB1` on Linux. The Python sender prints `Image sent successfully.` after transmitting the image. Read the inspection result from the board's seven-segment display and LEDs. Repeat the command for each photograph.
 
 ## Capture and calibrate
 
@@ -65,7 +65,7 @@ The shipped ROM comes from `real_tests/normal.jpg`. For a different setup, take 
 uv run python python/make_reference.py known_good.jpg
 ```
 
-The supplied photos use different framing. After the center crop, the normal photo has 900 edges, the missing photo has 630, and the extra photo has 1,128. Against the normal reference, the missing photo produced 757 missing and 487 extra edges, while the extra photo produced 765 missing and 993 extra edges. Both report code 3. Use a fixed setup for demonstrations that need isolated defect codes.
+The supplied photos use different framing. After the center crop, the normal photo has 900 edges, the missing photo has 630, and the extra photo has 1,128. Against the normal reference, the missing photo produced 757 missing and 487 extra edges, while the extra photo produced 765 missing and 993 extra edges. Both produce internal code 3 and display FAIL. Use a fixed setup for demonstrations that need isolated defect codes.
 
 ## Simulate
 
@@ -75,4 +75,4 @@ Install Icarus Verilog (`iverilog` and `vvp`), then run:
 uv run python sim/run_all_sims.py
 ```
 
-The regression checks consecutive frames, partial-frame recovery, reset during inspection, and retry. It checks the complete UART response, edge counts, LEDs and active-low display patterns. It runs aligned normal and defective fixtures against a separately generated ROM, then runs the three supplied photos against the shipped ROM. The simulated UART uses a shorter bit period for speed. The previous square-mode, normalization, rotation, arbitrary-placement, echo and runtime-reference tests are preserved in the original Git history.
+The regression checks consecutive frames, partial-frame recovery, reset during inspection, and retry. It sends images through the UART receiver and checks internal inspection codes, edge counts, LEDs and active-low display patterns. It runs aligned normal and defective fixtures against a separately generated ROM, then runs the three supplied photos against the shipped ROM. The simulated UART uses a shorter bit period for speed. The previous square-mode, normalization, rotation, arbitrary-placement, echo and runtime-reference tests are preserved in the original Git history.

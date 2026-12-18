@@ -1,5 +1,5 @@
 // Exercise the complete board design with simulated UART frames and Python-generated fixtures.
-// The testbench checks replies, exact edge counts, LEDs, display scanning, timeout and reset recovery.
+// The testbench checks internal defect codes, exact edge counts, LEDs, display scanning, timeout and reset recovery.
 // Tasks, delays, file operations and assertions here run in the simulator; they do not become FPGA hardware.
 // Simulation time unit is 1 ns and delay rounding precision is 1 ps.
 `timescale 1ns/1ps
@@ -14,8 +14,8 @@ module tb_top;
     always #5 clk = ~clk;
     // Begin with active-low reset pressed and the incoming UART line idle high.
     reg resetn = 0, rx = 1;
-    // Observe the outgoing UART reply and the active-low decimal point.
-    wire tx, dp;
+    // Observe the active-low decimal point.
+    wire dp;
     // Observe PASS on bit 0 and FAIL on bit 1.
     wire [1:0] led;
     // Collect the seven cathodes in order g through a, with a at bit 0.
@@ -25,8 +25,8 @@ module tb_top;
 
     // DUT means device under test. Override the board defaults with the shorter test timing.
     nexys_top #(.CLKS_PER_BIT(CPB), .TIMEOUT(TIMEOUT)) dut (
-        // Connect the generated clock/reset and simulated laptop TX to the board; capture its outgoing UART.
-        .CLK100MHZ(clk), .CPU_RESETN(resetn), .UART_TXD_IN(rx), .UART_RXD_OUT(tx),
+        // Connect the generated clock, reset and simulated laptop TX to the board.
+        .CLK100MHZ(clk), .CPU_RESETN(resetn), .UART_TXD_IN(rx),
         // Connect the LED, digit-enable and decimal-point outputs to the testbench signals.
         .LED(led), .AN(an), .DP(dp),
         // Capture cathodes a-d in bits 0-3.
@@ -67,31 +67,6 @@ module tb_top;
         end
     endtask
 
-    // Decode one byte from the FPGA serial output and return it through the task's output argument.
-    task receive_byte(output [7:0] value);
-        // Index each received data-bit position.
-        integer bit_index;
-        begin
-            // Wait for the falling edge that starts the response byte.
-            @(negedge tx);
-            // Wait half a bit period to sample near the middle of the start bit.
-            repeat (CPB/2) @(negedge clk);
-            // Abort with error status 1 if the start bit is invalid; case inequality also detects unknown X/Z values.
-            if (tx !== 0) $fatal(1, "UART start bit");
-            // Collect the eight LSB-first data bits into their original positions.
-            for (bit_index = 0; bit_index < 8; bit_index = bit_index + 1) begin
-                // Wait one whole bit period to reach the next midpoint.
-                repeat (CPB) @(negedge clk);
-                // Save the observed serial level in the corresponding output bit.
-                value[bit_index] = tx;
-            end
-            // Advance to the stop-bit midpoint after the eighth data bit.
-            repeat (CPB) @(negedge clk);
-            // Require a high stop bit to verify correct UART framing.
-            if (tx !== 1) $fatal(1, "UART stop bit");
-        end
-    endtask
-
     // Send the protocol's three-byte image header using the same serial stimulus task.
     task send_header;
         begin
@@ -118,22 +93,16 @@ module tb_top;
         end
     endtask
 
-    // Compare the hardware response with the expected result computed by the Python regression.
-    task check_reply(input integer expected);
-        // Hold the three received eight-bit response fields.
-        reg [7:0] header, actual, checksum;
+    // Compare the completed inspection with the expected result computed by the Python regression.
+    task check_result(input integer expected);
         begin
-            // Capture the B5 response header.
-            receive_byte(header);
-            // Capture the FPGA defect code.
-            receive_byte(actual);
-            // Capture the XOR checksum.
-            receive_byte(checksum);
-            // Require the header, low eight bits of the expected code, and header XOR code to match.
-            if (header !== 8'hB5 || actual !== expected[7:0] || checksum !== (header ^ actual))
-                // Terminate with the filename and all three observed bytes if any field differs.
-                $fatal(1, "UART for %0s: got %h %h %h, wanted code %0d",
-                       filename, header, actual, checksum, expected);
+            // Wait for the inspector's one-clock completion pulse. The watchdog limits this wait.
+            wait (dut.done === 1'b1);
+            // Allow the top level to register result validity, then sample after its outputs settle.
+            repeat (2) @(negedge clk);
+            // Hierarchical access checks both internal defect bits directly, including unknown values.
+            if (dut.result !== expected[1:0])
+                $fatal(1, "Inspection for %0s: got code %0d, wanted code %0d", filename, dut.result, expected);
             // A zero code must illuminate LD0 only; any nonzero code must illuminate LD1 only.
             if (led !== (expected == 0 ? 2'b01 : 2'b10))
                 // Flag any unexpected LED pattern as a regression failure.
@@ -204,8 +173,8 @@ module tb_top;
             resetn = 0;
             // Allow ten clocks for synchronization and reset propagation through the control registers.
             repeat (10) @(negedge clk);
-            // Require blank LEDs, blank anodes/cathodes and an idle-high UART while reset is held.
-            if (led !== 0 || an !== 8'hFF || seg !== 7'h7F || tx !== 1)
+            // Require blank LEDs and blank anodes/cathodes while reset is held.
+            if (led !== 0 || an !== 8'hFF || seg !== 7'h7F)
                 // Stop if reset does not restore the expected board outputs.
                 $fatal(1, "Reset did not clear outputs");
             // Release the button by returning the reset line high.
@@ -261,8 +230,8 @@ module tb_top;
                 // The loader must stay in state 0 (HEADER), proving the busy interlock rejected the frame.
                 if (dut.loader.state !== 0) $fatal(1, "Accepted input while busy");
             end
-            // Check the response framing, code, counts and LEDs.
-            check_reply(code);
+            // Check the internal defect code, counts and LEDs after inspection completes.
+            check_result(code);
             // Check the multiplexed PASS or FAIL glyphs for the same result.
             check_display(code);
             // Save this LED pattern as the expected previous result for the next frame.
@@ -283,17 +252,17 @@ module tb_top;
         repeat (180000) begin
             // Check the outputs on each falling edge after register updates settle.
             @(negedge clk);
-            // Ensure the aborted scan never produces a UART response or visible result.
-            if (tx !== 1 || led !== 0 || an !== 8'hFF)
+            // Ensure the aborted scan never signals completion or produces a visible result.
+            if (dut.done !== 1'b0 || led !== 0 || an !== 8'hFF)
                 // Any leaked output means reset cancellation failed.
                 $fatal(1, "Aborted inspection leaked a result");
         end
         // Retry the same image after reset to verify the design can recover.
         send_image;
         // Require the previous fixture's expected code and exact counts again.
-        check_reply(code);
+        check_result(code);
         // Print the suite success summary only after every preceding check has completed.
-        $display("PASS: %0d inspections, UART framing and timeout, display, LEDs, and reset/retry", cases);
+        $display("PASS: %0d inspections, UART reception and timeout, display, LEDs, and reset/retry", cases);
         // End the simulator normally after the suite passes.
         $finish;
     end
@@ -303,7 +272,7 @@ module tb_top;
         // Wait 180 million ns (180 ms of simulated time), enough for the supplied fixture suites.
         // This limit applies to simulated clock time, independent of the computer's actual runtime.
         #180000000;
-        // Terminate with an error if a blocked task or missing UART reply prevents normal completion.
+        // Terminate with an error if a blocked task or missing inspection completion prevents the suite from finishing.
         $fatal(1, "Simulation watchdog expired");
     end
 endmodule

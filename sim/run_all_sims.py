@@ -1,5 +1,5 @@
 # Generate test images and expected counts using a software Sobel model, then run tb_top.v against the RTL.
-# The simulator checks the hardware response and exits with an error on a failed assertion.
+# The simulator checks the internal defect code, edge counts and board outputs, and exits with an error on a failed assertion.
 """Run the UART-to-result RTL regression with Icarus Verilog."""
 from pathlib import Path  # Construct portable paths to fixtures, RTL and temporary files.
 import shutil  # Copy the shipped ROM into the simulator working directory.
