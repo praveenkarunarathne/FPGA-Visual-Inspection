@@ -1,8 +1,17 @@
+# Define the Python environment for photo preprocessing, reference generation and simulation.
+# uv reads this metadata and uses uv.lock for reproducible dependency versions.
+# Standard project metadata used by uv and other Python tooling.
 [project]
+# Distribution name for this local inspection project.
 name = "box"
+# Project release version.
 version = "0.1.0"
+# Require Python 3.13 or later for the scripts and their environment.
 requires-python = ">=3.13"
+# Runtime dependencies used by the laptop and simulation scripts.
 dependencies = [
+    # Pillow supplies image loading, grayscale conversion, resizing and fixture drawing.
     "pillow>=13.0.0",
+    # pyserial supplies the USB-UART connection and byte-oriented serial reads/writes.
     "pyserial>=3.5",
 ]
